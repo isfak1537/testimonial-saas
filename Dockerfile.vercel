@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1
+
+# Image for Vercel (a Function built from an OCI image, ADR 0007). Same build stages as
+# `Dockerfile`; only the runtime start differs: it does NOT run migrations, because a cold start
+# on a scaled-out instance must never migrate the database. Migrations are run once, by hand,
+# against the direct connection string (`pnpm -F @testimonial-saas/api prisma:migrate:deploy`).
+# Local Compose and CI keep using `Dockerfile`.
+
+# ---- base: Node 24 LTS + pnpm pinned through corepack (package.json "packageManager") ----
+FROM node:24-bookworm-slim AS base
+ENV COREPACK_HOME=/opt/corepack \
+    COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# openssl is needed by the Prisma CLI's engine detection (migrations from I02 on).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssl ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && corepack enable
+WORKDIR /app
+
+# ---- build: install with the frozen lockfile and build every workspace package ----
+FROM base AS build
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN corepack install && chmod -R a+rX /opt/corepack
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY packages/shared/package.json packages/shared/
+COPY packages/widget/package.json packages/widget/
+RUN pnpm install --frozen-lockfile
+COPY . .
+RUN pnpm build
+
+# ---- runtime ----
+# Known limitation (as in Dockerfile): the image keeps dev dependencies. Slimming is deferred.
+FROM base AS runtime
+ENV NODE_ENV=production \
+    PORT=3000
+COPY --from=build /opt/corepack /opt/corepack
+COPY --from=build --chown=node:node /app /app
+USER node
+EXPOSE 3000
+# `node` is PID 1 so it receives SIGTERM (server.ts closes the server and the database pool).
+CMD ["node", "apps/api/dist/server.js"]

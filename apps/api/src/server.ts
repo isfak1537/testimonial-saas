@@ -1,15 +1,16 @@
 import { createApp } from "./app.js";
-import { loadConfig } from "./config.js";
+import { loadConfig, runtimeDatabaseUrl } from "./config.js";
 import { createPrisma } from "./db/client.js";
 import { createLogger } from "./logger.js";
 
 const config = loadConfig();
 const logger = createLogger(config.LOG_LEVEL);
 
-if (!config.DATABASE_URL) {
+const databaseUrl = runtimeDatabaseUrl(config);
+if (!databaseUrl) {
   throw new Error("DATABASE_URL is required to start the API");
 }
-const prisma = createPrisma(config.DATABASE_URL);
+const prisma = createPrisma(databaseUrl);
 
 const app = createApp({ config, logger, prisma });
 

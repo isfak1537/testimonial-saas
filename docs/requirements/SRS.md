@@ -282,7 +282,7 @@ the API (validation) and the web app (types).
 |---|---|
 | SEC-01 | All tenant rules in §3.2. |
 | SEC-02 | CSRF: every non-GET request under `/api/v1` (including the public submission POST) shall have an `Origin` header equal to `APP_ORIGIN` (env var), otherwise `403 FORBIDDEN`. There is one `APP_ORIGIN` per environment (the Vite dev server uses `http://localhost:5173`); it has no default when `NODE_ENV=production`, and in production it must be `https` unless the host is `localhost` or `127.0.0.1`. Combined with SameSite=Lax cookies and JSON-only bodies. |
-| SEC-03 | Responses shall set `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`. HTML responses shall set `X-Frame-Options: DENY` and a Content-Security-Policy starting from `default-src 'self'; frame-ancestors 'none'` (verify the SPA still loads). |
+| SEC-03 | Responses shall set `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`. HTML responses shall set `X-Frame-Options: DENY` and a Content-Security-Policy starting from `default-src 'self'; frame-ancestors 'none'` (verify the SPA still loads). When `APP_ORIGIN` is https, every response shall also set `Strict-Transport-Security: max-age=31536000` (no `includeSubDomains`, no `preload`); it is never sent for local http (ADR 0007). |
 | SEC-04 | Logs shall redact `cookie`, `set-cookie`, `password`, `passwordHash`, `authorEmail`, and session tokens. |
 | SEC-05 | User text is rendered only as text: React default escaping in web (`dangerouslySetInnerHTML` forbidden), `textContent` in widget. |
 | SEC-06 | Public responses are built by allowlist mappers (FR-WALL-03). Never return `authorEmail`, consent fields, `moderationStatus`, `deletedAt`, `workspaceId` publicly. |
