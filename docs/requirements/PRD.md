@@ -89,6 +89,10 @@ Video testimonials, social imports, email invitations, team members and roles ot
 Owner, billing, custom domains, NPS, case studies, AI features, public developer API,
 webhooks, microservices.
 
+Exception (ADR 0006, 1 Dec 2026): an owner-authorised MCP endpoint (I12–I14) for the
+owner's own AI agent. Still WON'T: webhooks, any unauthenticated public API, a hosted AI
+model.
+
 ## 6. Product decisions (made by the mentor on 30 Oct 2026; owner may revise)
 
 | # | Decision | Reason |

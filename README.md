@@ -276,7 +276,7 @@ supports a claim, the text says "per the owner".
 
 - **Workflow.** `CLAUDE.md` holds the rules and the per-increment loop (plan, implement, verify,
   review, owner approval; planning in plan mode). `docs/BUILD_ORDER.md` lists the increments
-  I00-I10. Owner-approved decisions are the ADRs in `docs/decisions/` (0001-0005). CI is
+  I00-I10. Owner-approved decisions are the ADRs in `docs/decisions/` (0001-0006). CI is
   `.github/workflows/ci.yml` (verify, Playwright E2E, Docker image check).
 
 - **Not used:** Claude Code skills (`.claude/skills/` is empty) and OpenSpec.
