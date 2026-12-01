@@ -41,3 +41,12 @@ export type {
   TestimonialListItemDto,
   TestimonialListResponse,
 } from "./contracts/testimonials.js";
+export { createTokenBody, DEFAULT_TOKEN_EXPIRY_DAYS, TOKEN_SCOPES } from "./contracts/tokens.js";
+export type {
+  CreatedTokenDto,
+  CreateTokenBody,
+  TokenDto,
+  TokenListResponse,
+  TokenScope,
+  TokenStatus,
+} from "./contracts/tokens.js";

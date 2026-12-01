@@ -134,6 +134,21 @@ Consent text v1 (`2026-10-30.v1`):
 | FR-OPS-01 | `pnpm -F @testimonial-saas/api purge:deleted` shall hard-delete testimonials with `deletedAt` strictly older than 30 days and sessions whose `expiresAt` has passed. Before changing anything, in both modes, it prints the target database name (never credentials) and both counts. Dry-run by default; the exact flag `--confirm` deletes; any other argument is an error. Needs `pnpm build` first (runs `node dist/scripts/purge-deleted.js`). Audit rows are kept. |
 | FR-OPS-02 | `GET /api/v1/health` shall also report database reachability (`{status, db}`); 503 if the database is down. |
 
+### 3.9 API tokens (I12, ADR 0006)
+
+| ID | Requirement |
+|---|---|
+| FR-TOK-01 | `POST /workspaces/:workspaceId/tokens` (Owner) shall create a personal access token. Strict body: `name` (1–80 after trimming), `scope` (`READ` or `WRITE`, default `READ`), `expiresInDays` (whole number 1–365, default 90). `workspaceId`, `userId` and any other key → `422 VALIDATION_FAILED`. The token belongs to the session user and the workspace in the URL. |
+| FR-TOK-02 | The token string is `tsk_` followed by 32 random bytes in base64url. The `201` response is the only place it is ever returned (field `token`). Only its SHA-256 hash and its last four characters are stored. |
+| FR-TOK-03 | `GET /workspaces/:workspaceId/tokens` shall list the workspace's tokens as DTOs, at most 100: every unrevoked token first, then the newest revoked ones, merged newest first, without the token string or its hash. `status` is `revoked` if `revokedAt` is set, else `expired` if `expiresAt` has passed, else `active`. |
+| FR-TOK-04 | `POST /workspaces/:workspaceId/tokens/:tokenId/revoke` shall set `revokedAt`. Revoking an already revoked token is a `200` that changes nothing. A malformed id, a missing token and a token of another workspace are all `404 NOT_FOUND`. |
+| FR-TOK-05 | Token repository functions take `workspaceId` and use it in every `where` (FR-TEN-04). A token can only name a (workspace, user) pair that exists in `WorkspaceMember`; deleting the membership deletes the token. |
+| FR-TOK-06 | Create and revoke each write one `AuditLog` row in the same transaction when they change something (`api_token.create`, `api_token.revoke`, `targetType` `ApiToken`). `metadata` is `{scope, expiresAt}` for create and `{}` for revoke; it never holds the token, its hash or the name. A no-op revoke writes none. |
+| FR-TOK-07 | Token strings and hashes shall not appear in logs or in any response other than the create response. |
+| FR-TOK-08 | Nothing authenticates with a token in this increment; `/mcp` and token authentication are I13. |
+| FR-TOK-09 | A workspace can have at most 50 tokens that are not revoked (expired ones count until revoked). Creating another gives `409 INVALID_STATE` and stores nothing. The check and the insert run in one transaction under a per-workspace advisory lock, so concurrent requests cannot exceed the cap. The cap is below the list limit, so the list always shows every unrevoked token. |
+| FR-TOK-10 | `POST /workspaces/:workspaceId/tokens` shall be rate limited per signed-in user, by a limiter that runs before body validation and any database write (`429 RATE_LIMITED` with `Retry-After`). The maximum is `TOKEN_RATE_LIMIT_MAX` (default 10 per hour, a judgment, not measured) and is raised only in test configuration. Password re-entry for WRITE tokens is not required in this version. |
+
 ## 4. Data model
 
 PostgreSQL 16, Prisma 7. All IDs are UUIDs. All timestamps are `timestamptz` in UTC.
@@ -154,6 +169,8 @@ implementer adds `@@map` consistently.
 
 **Testimonial** — `id`, `workspaceId`, `spaceId`, `authorName`, `authorTitle?`, `authorEmail?`, `rating` (int), `content`, `moderationStatus` (enum `PENDING|APPROVED|REJECTED`, default `PENDING`), `publishedAt?`, `consentVersion`, `consentGrantedAt`, `consentWithdrawnAt?`, `deletedAt?`, `createdAt`, `updatedAt`.
 Foreign key (`spaceId`, `workspaceId`) → Space (`id`, `workspaceId`). This makes it impossible to store a testimonial whose workspace differs from its Space's workspace.
+
+**ApiToken** (I12) — `id`, `tokenHash` (unique), `lastFour`, `name` (1–80), `scope` (enum `TokenScope { READ, WRITE }`, default `READ`), `workspaceId`, `userId`, `createdAt`, `expiresAt`, `revokedAt?`, `lastUsedAt?`. Foreign key (`workspaceId`, `userId`) → WorkspaceMember (cascade delete). Index (`workspaceId`, `createdAt`). CHECK `expiresAt > createdAt`.
 
 **AuditLog** — `id`, `workspaceId` → Workspace, `actorUserId?` → User (set null on delete), `action` (text, e.g. `testimonial.publish`), `targetType`, `targetId`, `metadata` (jsonb, no PII), `createdAt`. Index (`workspaceId`, `createdAt`).
 
@@ -226,6 +243,9 @@ Body limit 16 KB. Timestamps ISO 8601 UTC.
 | POST | `.../testimonials/:testimonialId/unpublish` | Owner | FR-INB-06 |
 | POST | `.../testimonials/:testimonialId/withdraw-consent` | Owner | FR-INB-07 |
 | DELETE | `.../testimonials/:testimonialId` | Owner | FR-INB-08 |
+| GET | `/workspaces/:workspaceId/tokens` | Owner | FR-TOK-03 |
+| POST | `/workspaces/:workspaceId/tokens` | Owner | FR-TOK-01..02 |
+| POST | `/workspaces/:workspaceId/tokens/:tokenId/revoke` | Owner | FR-TOK-04 |
 | GET | `/public/spaces/:slug/form` | Public | FR-COL-01 |
 | POST | `/public/spaces/:slug/testimonials` | Public, same-origin, rate limited | FR-COL-02..07 |
 | GET | `/public/spaces/:slug/wall?limit&cursor` | Public, CORS `*`, rate limited; 404 / 422 / 429 | FR-WALL-01..05 |
@@ -280,3 +300,4 @@ the API (validation) and the web app (types).
 | PRD-08 | FR-WALL-* | I08 | public API allowlist + XSS tests |
 | PRD-09 | FR-WID-* | I09 | widget unit + Playwright embed test |
 | PRD-10 | FR-OPS-*, §8 | I10 | golden-path E2E |
+| ADR 0006 | FR-TOK-* | I12 | tokens integration tests incl. cross-tenant, E2E |

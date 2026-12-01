@@ -1,11 +1,13 @@
 import type { RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import { AppError } from "./errors.js";
+import { getTenant } from "./member-context.js";
 
 const AUTH_WINDOW_MS = 15 * 60 * 1000;
 const SUBMISSION_WINDOW_MS = 10 * 60 * 1000;
 const WALL_WINDOW_MS = 60 * 1000;
 const FORM_WINDOW_MS = 60 * 1000;
+const TOKEN_WINDOW_MS = 60 * 60 * 1000;
 
 /**
  * FR-AUTH-10. One in-memory bucket per IP shared by sign-up and log-in (mount the same
@@ -70,6 +72,25 @@ export function formLimiter(max: number): RequestHandler {
       const retryAfter = res.getHeader("Retry-After");
       if (retryAfter === undefined) res.setHeader("Retry-After", String(FORM_WINDOW_MS / 1000));
       next(new AppError(429, "RATE_LIMITED", "Too many requests, try again later"));
+    },
+  });
+}
+
+/**
+ * FR-TOK-10. One bucket per signed-in user (not per IP), so a hijacked session cannot mint tokens
+ * in bulk. Mount behind `requireMember` and before body validation.
+ */
+export function tokenCreateLimiter(max: number): RequestHandler {
+  return rateLimit({
+    windowMs: TOKEN_WINDOW_MS,
+    limit: max,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    keyGenerator: (_req, res) => getTenant(res).userId,
+    handler: (_req, res, next) => {
+      const retryAfter = res.getHeader("Retry-After");
+      if (retryAfter === undefined) res.setHeader("Retry-After", String(TOKEN_WINDOW_MS / 1000));
+      next(new AppError(429, "RATE_LIMITED", "Too many tokens created, try again later"));
     },
   });
 }

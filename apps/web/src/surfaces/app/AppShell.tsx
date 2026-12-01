@@ -14,6 +14,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {PRODUCT_NAME}
           </Link>
           <div className="app-user">
+            <Link to="/app/settings/agents">Connect an agent</Link>
             <span>{me.user.displayName}</span>
             <button type="button" className="button button-secondary" onClick={() => void logout()}>
               Log out

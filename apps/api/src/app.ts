@@ -7,7 +7,13 @@ import type { PrismaClient } from "./generated/prisma/client.js";
 import { apiNotFound, errorHandler, fallbackErrorHandler } from "./http/error-handler.js";
 import { health } from "./http/health.js";
 import { originCheck } from "./http/origin-check.js";
-import { authLimiter, formLimiter, submissionLimiter, wallLimiter } from "./http/rate-limits.js";
+import {
+  authLimiter,
+  formLimiter,
+  submissionLimiter,
+  tokenCreateLimiter,
+  wallLimiter,
+} from "./http/rate-limits.js";
 import { jsonBody } from "./http/json-body.js";
 import { requestId } from "./http/request-id.js";
 import { requestLogger } from "./http/request-logger.js";
@@ -18,6 +24,8 @@ import { authRoutes } from "./modules/auth/auth.routes.js";
 import { createAuthService } from "./modules/auth/auth.service.js";
 import { publicRoutes } from "./modules/public/public.routes.js";
 import { createPublicService } from "./modules/public/public.service.js";
+import { tokensRoutes } from "./modules/tokens/tokens.routes.js";
+import { createTokensService } from "./modules/tokens/tokens.service.js";
 import { spacesRoutes } from "./modules/spaces/spaces.routes.js";
 import { createSpacesService } from "./modules/spaces/spaces.service.js";
 import { createTestimonialsService } from "./modules/testimonials/testimonials.service.js";
@@ -35,6 +43,7 @@ export interface AppOptions {
     | "WALL_RATE_LIMIT_MAX"
     | "TRUST_PROXY_HOPS"
     | "FORM_RATE_LIMIT_MAX"
+    | "TOKEN_RATE_LIMIT_MAX"
   >;
   logger: Logger;
   prisma: PrismaClient;
@@ -87,6 +96,10 @@ export function createApp({ config, logger, prisma, registerRoutes }: AppOptions
   tenant.use(
     "/spaces",
     spacesRoutes(createSpacesService(prisma), createTestimonialsService(prisma)),
+  );
+  tenant.use(
+    "/tokens",
+    tokensRoutes(createTokensService(prisma), tokenCreateLimiter(config.TOKEN_RATE_LIMIT_MAX)),
   );
   api.use("/workspaces/:workspaceId", tenant);
   // Public, untenanted: the Space is found by its global slug, and every identifier on the stored

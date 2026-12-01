@@ -1,5 +1,6 @@
 import { Link, Navigate, Route, Routes } from "react-router";
 import { RequireAuth } from "../../auth/RequireAuth";
+import AgentsPage from "./AgentsPage";
 import CollectionTab from "./CollectionTab";
 import InboxTab from "./InboxTab";
 import { AppShell } from "./AppShell";
@@ -17,6 +18,7 @@ export default function AppSurface() {
       <AppShell>
         <Routes>
           <Route index element={<SpacesListPage />} />
+          <Route path="settings/agents" element={<AgentsPage />} />
           <Route path="spaces/new" element={<NewSpacePage />} />
           <Route path="spaces/:spaceId" element={<SpaceLayout />}>
             <Route index element={<Navigate to="inbox" replace />} />

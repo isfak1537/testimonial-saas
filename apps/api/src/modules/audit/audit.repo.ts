@@ -38,3 +38,27 @@ export function writeAudit(
     select: { id: true },
   });
 }
+
+/** FR-TOK-06: ids and settings only. Never the token, its hash or the owner-typed name. */
+export type TokenAuditEntry =
+  | { action: "api_token.create"; targetId: string; metadata: { scope: string; expiresAt: string } }
+  | { action: "api_token.revoke"; targetId: string; metadata: Record<string, never> };
+
+/** Same contract as `writeAudit`: pass the transaction client; the actor is the verified membership. */
+export function writeTokenAudit(
+  db: Db,
+  actor: Pick<TenantContext, "workspaceId" | "userId">,
+  entry: TokenAuditEntry,
+) {
+  return db.auditLog.create({
+    data: {
+      workspaceId: actor.workspaceId,
+      actorUserId: actor.userId,
+      action: entry.action,
+      targetType: "ApiToken",
+      targetId: entry.targetId,
+      metadata: { ...entry.metadata },
+    },
+    select: { id: true },
+  });
+}

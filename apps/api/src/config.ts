@@ -48,6 +48,8 @@ const envSchema = z
     WALL_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100_000).default(120),
     TRUST_PROXY_HOPS: trustProxyHopsSchema,
     FORM_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100_000).default(60),
+    // FR-TOK-10: token creations per owner per hour. A judgment, not measured.
+    TOKEN_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100_000).default(10),
   })
   .refine((env) => env.NODE_ENV !== "production" || env.APP_ORIGIN !== undefined, {
     path: ["APP_ORIGIN"],
