@@ -17,6 +17,8 @@ export function testConfig(overrides: Partial<AppOptions["config"]> = {}): AppOp
     TRUST_PROXY_HOPS: 0,
     FORM_RATE_LIMIT_MAX: 1000,
     TOKEN_RATE_LIMIT_MAX: 1000,
+    MCP_RATE_LIMIT_MAX: 1000,
+    MCP_AUTH_FAIL_LIMIT_MAX: 1000,
     ...overrides,
   };
 }

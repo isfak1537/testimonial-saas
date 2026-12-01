@@ -97,3 +97,19 @@ The server hosts no AI model. It returns structured data; the agent runs in the 
 - CLAUDE.md gets one line for the `/mcp` exception and the token rules.
 - Isolation is the main risk. Every tool gets a cross-tenant test, and a token with the wrong
   scope gets a refusal test.
+
+## Update (1 Dec 2026, I13 plan)
+
+- **SDK line.** v2 of the official SDK is the stable line (`@modelcontextprotocol/server` 2.4.0 and
+  `@modelcontextprotocol/node` 2.1.2, pinned); v1 only gets fixes for about six months after
+  27 Jul 2026. Item 1 said "the official SDK"; this fixes the choice. `@modelcontextprotocol/express`
+  is not used: the token guard and Origin check use the app's own error envelope.
+- **`list_spaces` is added** (item 6): without it an agent cannot discover Space ids.
+- **All visitor-typed text is untrusted** (item 9): `authorName`, `authorTitle` and `content` go inside
+  `untrustedText`.
+- **`get_space` returns `collectUrl` and `wallUrl`**, not the embed snippet; the snippet logic stays
+  in the web app.
+- **Origin.** The MCP spec says servers must validate `Origin`: a present `Origin` that is not
+  `APP_ORIGIN` gets 403; a missing one is allowed.
+- **Config (judgments, not measured):** `MCP_RATE_LIMIT_MAX` 60 per minute per token and
+  `MCP_AUTH_FAIL_LIMIT_MAX` 20 failed token attempts per 15 minutes per IP (item 12).

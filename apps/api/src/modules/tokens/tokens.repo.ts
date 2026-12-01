@@ -73,3 +73,40 @@ export async function revokeToken(
   });
   return count;
 }
+
+/**
+ * FR-MCP-02. The one token lookup that cannot be workspace-scoped: the caller only knows the
+ * secret, and the workspace comes from the row (like `findActiveSpaceBySlug`). Matches the unique hash.
+ */
+export function findTokenByHash(db: Db, tokenHash: string) {
+  return db.apiToken.findUnique({
+    where: { tokenHash },
+    select: {
+      id: true,
+      scope: true,
+      workspaceId: true,
+      userId: true,
+      expiresAt: true,
+      revokedAt: true,
+      lastUsedAt: true,
+    },
+  });
+}
+
+/** FR-MCP-12: at most one write a minute per token. Scoped by workspace like every other write. */
+export async function touchLastUsed(
+  db: Db,
+  workspaceId: string,
+  id: string,
+  now: Date,
+  minIntervalMs: number,
+): Promise<void> {
+  await db.apiToken.updateMany({
+    where: {
+      id,
+      workspaceId,
+      OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: new Date(now.getTime() - minIntervalMs) } }],
+    },
+    data: { lastUsedAt: now },
+  });
+}

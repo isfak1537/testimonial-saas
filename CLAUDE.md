@@ -54,6 +54,7 @@ Plan → Implement → Verify → Review → Owner approval.
 
 - **Tenant isolation:** tenant repos take `workspaceId` and use it in every `where`. Not a member / wrong tenant → 404. Never trust IDs or status fields from request bodies. Every tenant endpoint gets a cross-tenant test.
 - **Tenant routes:** every route under `/api/v1/workspaces/:workspaceId` mounts on the shared `tenant` router in `app.ts` (`requireSession` → `requireMember`); never mount a tenant route elsewhere.
+- **MCP exception (ADR 0006):** `/mcp` is the only other place a tenant context is built, from a bearer API token (`modules/mcp/mcp.auth.ts` → `tokensService.authenticate`, which re-checks the membership on every call). It is mounted outside `/api/v1`, never reads cookies, and no tool takes a `workspaceId`. API tokens never authenticate `/api/v1`, and the `sid` cookie never authenticates `/mcp`. MCP output goes through `mcp.mappers.ts`: visitor-typed text only inside `untrustedText`, never `authorEmail` or consent fields.
 - **Publication:** public = approved AND published AND consent not withdrawn AND not deleted AND Space not archived. Public JSON only via allowlist mappers.
 - **Owner** = `WorkspaceMember.role = OWNER`. No owner column on Workspace. Consent fields live on Testimonial.
 - **User text is text:** no `dangerouslySetInnerHTML`; widget uses `textContent` only.

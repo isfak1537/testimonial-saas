@@ -315,8 +315,8 @@ Acceptance:
 
 Scope: add the MCP SDK (pinned, owner-approved version); `modules/mcp/` with token guard
 (builds `TenantContext`, re-checks membership every call), Streamable HTTP in stateless mode
-at `/mcp` outside `originCheck` and cookie auth; tools `list_testimonials`, `get_testimonial`,
-`get_feedback_digest`, `get_space`; resource `workspace://overview`; `mcp.mappers.ts` allowlist
+at `/mcp` outside `originCheck` and cookie auth; tools `list_spaces`, `get_space`, `list_testimonials`,
+`get_testimonial`, `get_feedback_digest`; resource `workspace://overview`; `mcp.mappers.ts` allowlist
 (no `authorEmail`; text in `untrustedText`); new workspace-wide repo functions; per-token rate
 limiter; pino tool logging (no arguments or results); `lastUsedAt` throttled; CLAUDE.md update
 for the `/mcp` exception.

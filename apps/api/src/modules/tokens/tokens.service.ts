@@ -6,16 +6,43 @@ import type {
 } from "@testimonial-saas/shared";
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import { AppError, notFound } from "../../http/errors.js";
-import type { TenantContext } from "../../http/member-context.js";
+import type { FindMembership, TenantContext } from "../../http/member-context.js";
 import { writeTokenAudit } from "../audit/audit.repo.js";
-import { hashApiToken, lastFour, newApiToken } from "./token-string.js";
+import { hashApiToken, lastFour, newApiToken, TOKEN_PREFIX } from "./token-string.js";
 import { toToken } from "./tokens.mappers.js";
 import * as repo from "./tokens.repo.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const TOUCH_INTERVAL_MS = 60 * 1000;
+
+/** What a verified token is allowed to be: the tenant it acts in and its scope. */
+export interface VerifiedToken {
+  tokenId: string;
+  scope: "READ" | "WRITE";
+  tenant: TenantContext;
+}
 
 export function createTokensService(prisma: PrismaClient, clock: () => Date = () => new Date()) {
   return {
+    /**
+     * FR-MCP-02. Returns null for anything wrong (unknown, malformed, revoked, expired, member gone),
+     * so callers cannot tell which. The membership is re-read on every call.
+     */
+    async authenticate(raw: string, findMembership: FindMembership): Promise<VerifiedToken | null> {
+      if (!raw.startsWith(TOKEN_PREFIX)) return null;
+      const now = clock();
+      const row = await repo.findTokenByHash(prisma, hashApiToken(raw));
+      if (!row || row.revokedAt || row.expiresAt.getTime() <= now.getTime()) return null;
+      const membership = await findMembership(row.workspaceId, row.userId);
+      if (membership?.role !== "OWNER") return null;
+      await repo.touchLastUsed(prisma, row.workspaceId, row.id, now, TOUCH_INTERVAL_MS);
+      return {
+        tokenId: row.id,
+        scope: row.scope,
+        tenant: { userId: row.userId, workspaceId: row.workspaceId, role: membership.role },
+      };
+    },
+
     /** FR-TOK-03. */
     async list(workspaceId: string): Promise<TokenListResponse> {
       const now = clock();

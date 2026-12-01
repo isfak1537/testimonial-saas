@@ -149,6 +149,23 @@ Consent text v1 (`2026-10-30.v1`):
 | FR-TOK-09 | A workspace can have at most 50 tokens that are not revoked (expired ones count until revoked). Creating another gives `409 INVALID_STATE` and stores nothing. The check and the insert run in one transaction under a per-workspace advisory lock, so concurrent requests cannot exceed the cap. The cap is below the list limit, so the list always shows every unrevoked token. |
 | FR-TOK-10 | `POST /workspaces/:workspaceId/tokens` shall be rate limited per signed-in user, by a limiter that runs before body validation and any database write (`429 RATE_LIMITED` with `Retry-After`). The maximum is `TOKEN_RATE_LIMIT_MAX` (default 10 per hour, a judgment, not measured) and is raised only in test configuration. Password re-entry for WRITE tokens is not required in this version. |
 
+### 3.10 MCP endpoint, read-only (I13, ADR 0006)
+
+| ID | Requirement |
+|---|---|
+| FR-MCP-01 | `POST /mcp` shall serve the Model Context Protocol over Streamable HTTP in stateless mode (no `Mcp-Session-Id`). `GET` and `DELETE` return `405`. The route is mounted outside `/api/v1`: no cookie, no session, no `Origin` equality check. It is the only route that builds a `TenantContext` from a token (ADR 0006 item 5). |
+| FR-MCP-02 | Every call shall carry `Authorization: Bearer tsk_…`. The server hashes the token and looks it up by hash, rejects revoked and expired tokens, and re-reads the (workspace, user) `WorkspaceMember` row with role OWNER on every call. Any failure gives the same `401 UNAUTHENTICATED` with `WWW-Authenticate: Bearer` and no hint which check failed. It happens before any tool code runs. |
+| FR-MCP-03 | The `sid` session cookie shall not authenticate `/mcp`, and an API token shall not authenticate anything under `/api/v1`. |
+| FR-MCP-04 | If an `Origin` header is present and differs from `APP_ORIGIN`, the response is `403 FORBIDDEN`. A request without `Origin` is allowed (command-line agents); the token is the credential. |
+| FR-MCP-05 | The workspace is the token's workspace. No tool takes a `workspaceId`. A `spaceId` or `testimonialId` of another workspace gives a tool error with code `NOT_FOUND`, the same as a missing one. Every query filters by the token's `workspaceId` and `deletedAt: null`. |
+| FR-MCP-06 | Tools (all read-only, annotated `readOnlyHint: true`, `destructiveHint: false`, `openWorldHint: false`): `list_spaces`, `get_space`, `list_testimonials`, `get_testimonial`, `get_feedback_digest`. Resource: `workspace://overview`. `READ` and `WRITE` tokens may use all of them. There are no write tools in this increment. |
+| FR-MCP-07 | Tool output is built by allowlist mappers. `authorName`, `authorTitle` and `content` (typed by visitors) appear only inside an `untrustedText` object. `authorEmail`, `consentVersion`, `consentGrantedAt`, `workspaceId` and `deletedAt` are never returned. |
+| FR-MCP-08 | List tools page their results (`limit` default 20, max 50, opaque keyset `cursor`). A bad cursor or input is a tool error `VALIDATION_FAILED`. `get_feedback_digest` returns at most 10 recent items with `content` cut at 300 characters. |
+| FR-MCP-09 | `get_feedback_digest` (`spaceId?`, `days` 1–90, default 7) counts non-deleted testimonials created in the period: by moderation status, `consentWithdrawn`, `total`, `averageRating` (`null` when none), a 1–5 rating histogram. The recent items never include a testimonial whose consent was withdrawn. |
+| FR-MCP-10 | `workspace://overview` returns counts only: `pending`, `approved`, `rejected`, `published` testimonials (not deleted) and `activeSpaces`, `archivedSpaces`. |
+| FR-MCP-11 | Rate limits: per token, `MCP_RATE_LIMIT_MAX` calls per minute (default 60, a judgment, not measured); per IP, `MCP_AUTH_FAIL_LIMIT_MAX` token attempts that do not verify per 15 minutes (default 20). Both answer `429 RATE_LIMITED` with `Retry-After`. Only a missing or bad token spends the per-IP budget, and a verified token is never blocked by it. A JSON-RPC batch (a JSON array body) is refused with `400 BAD_REQUEST`, so one request is one call. |
+| FR-MCP-12 | Each call writes one log line `{requestId, tokenId, tool, outcome}`: never arguments, results, the token or its hash. `lastUsedAt` is updated at most once a minute per token. A tool error that is not an `AppError` returns a generic message; details stay in the log. |
+
 ## 4. Data model
 
 PostgreSQL 16, Prisma 7. All IDs are UUIDs. All timestamps are `timestamptz` in UTC.
@@ -301,3 +318,4 @@ the API (validation) and the web app (types).
 | PRD-09 | FR-WID-* | I09 | widget unit + Playwright embed test |
 | PRD-10 | FR-OPS-*, §8 | I10 | golden-path E2E |
 | ADR 0006 | FR-TOK-* | I12 | tokens integration tests incl. cross-tenant, E2E |
+| ADR 0006 | FR-MCP-* | I13 | mcp integration tests incl. isolation, output allowlist, limits |

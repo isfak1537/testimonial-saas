@@ -39,3 +39,22 @@ Limit: the tool lists requests since the last page load, so earlier pages (inclu
 - `--allowed-origins` is not a security boundary and does not cover redirects.
 - `npx -y` in `.mcp.json` has no integrity check beyond the pinned version (`@playwright/mcp@0.0.83`).
 - `browser_evaluate` and `browser_file_upload` remain allowed; only `browser_run_code_unsafe` is denied.
+
+## I13: MCP endpoint live check (1 Dec 2026)
+
+Run with plain `curl` against the local Docker stack (API on `127.0.0.1:3000`), not through the
+Playwright MCP. Fake data only (`live-<n>@example.com`, `ada-private@example.com`). A READ token was
+created in the dashboard API, a Space and one public submission were added, then `/mcp` was called
+with `Authorization: Bearer tsk_…` and `MCP-Protocol-Version: 2025-11-25`. Responses to 2025-era
+clients arrive as one server-sent event (`event: message` / `data: {…}`).
+
+| Call                                                      | Result | What I saw                                                                                                                                                                                                                       |
+| --------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /mcp` without a token                               | PASS   | `401`.                                                                                                                                                                                                                           |
+| `tools/list`                                              | PASS   | `list_spaces`, `get_space`, `list_testimonials`, `get_testimonial`, `get_feedback_digest`; each annotated `readOnlyHint: true`, `destructiveHint: false`, `openWorldHint: false`. No `initialize` and no session id were needed. |
+| `get_feedback_digest` (7 days)                            | PASS   | `total 1`, `pending 1`, `averageRating 5`, histogram `{5: 1}`; the author's name and text appear only under `untrustedText`.                                                                                                     |
+| `resources/read workspace://overview`                     | PASS   | `{"pending":1,"approved":0,"rejected":0,"published":0,"activeSpaces":1,"archivedSpaces":0}`.                                                                                                                                     |
+| Private email in `list_testimonials`, `get_space`, digest | PASS   | 0 occurrences of the submitted `authorEmail`.                                                                                                                                                                                    |
+
+Not verified here: connecting from MCP Inspector or from Claude itself. Those need the owner's own
+client; the commands are in the I13 completion report.

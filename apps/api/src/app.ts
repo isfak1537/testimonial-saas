@@ -22,6 +22,7 @@ import { requireSession } from "./http/auth-context.js";
 import { requireMember } from "./http/member-context.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { createAuthService } from "./modules/auth/auth.service.js";
+import { mcpRoutes } from "./modules/mcp/mcp.routes.js";
 import { publicRoutes } from "./modules/public/public.routes.js";
 import { createPublicService } from "./modules/public/public.service.js";
 import { tokensRoutes } from "./modules/tokens/tokens.routes.js";
@@ -44,6 +45,8 @@ export interface AppOptions {
     | "TRUST_PROXY_HOPS"
     | "FORM_RATE_LIMIT_MAX"
     | "TOKEN_RATE_LIMIT_MAX"
+    | "MCP_RATE_LIMIT_MAX"
+    | "MCP_AUTH_FAIL_LIMIT_MAX"
   >;
   logger: Logger;
   prisma: PrismaClient;
@@ -118,6 +121,25 @@ export function createApp({ config, logger, prisma, registerRoutes }: AppOptions
 
   // Unknown API routes and every error thrown under /api get the JSON envelope.
   app.use("/api", apiNotFound, errorHandler(logger));
+
+  // FR-MCP-01..04: the owner's agent. Outside /api/v1 on purpose (bearer token, no cookie, no
+  // Origin equality check); ADR 0006 item 5 is the one exception to the shared tenant router.
+  app.use(
+    "/mcp",
+    mcpRoutes({
+      tokens: createTokensService(prisma),
+      findMembership: (workspaceId, userId) => members.findMembership(prisma, workspaceId, userId),
+      spaces: createSpacesService(prisma),
+      testimonials: createTestimonialsService(prisma),
+      appOrigin: config.APP_ORIGIN,
+      logger,
+      limits: {
+        callsPerMinute: config.MCP_RATE_LIMIT_MAX,
+        failedPerWindow: config.MCP_AUTH_FAIL_LIMIT_MAX,
+      },
+    }),
+    errorHandler(logger),
+  );
 
   // FR-WID-06. Third-party pages load this script, so it must stay embeddable even if a global
   // `Cross-Origin-Resource-Policy` is added later (ADR 0003, ADR 0004).
