@@ -115,8 +115,9 @@ export default function AgentsPage() {
       </p>
       <h1>Connect an agent</h1>
       <p className="muted">
-        A token lets your own AI agent act on this workspace once the agent connection is available.
-        Keep it secret. Read tokens can only read; write tokens can also approve and reject.
+        A token lets your own AI agent connect to this workspace through this app&apos;s MCP
+        endpoint (<code>/mcp</code>). Keep it secret. Read tokens can only read; write tokens can
+        also approve and reject.
       </p>
 
       {created ? (
