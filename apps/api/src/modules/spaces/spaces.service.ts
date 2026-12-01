@@ -34,6 +34,9 @@ export function createSpacesService(db: Db) {
 
     get: getOrThrow,
 
+    /** FR-MCP-10. */
+    counts: (workspaceId: string) => spaces.countSpaces(db, workspaceId),
+
     /** FR-SPACE-01..03. Uniqueness is enforced by the database, so there is no check-then-insert race. */
     async create(workspaceId: string, input: CreateSpaceBody): Promise<SpaceDto> {
       try {

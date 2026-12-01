@@ -78,8 +78,9 @@ jobs:
     name: Landing page E2E (Playwright)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Official Playwright image, pinned to the same version as @playwright/test. It ships
-    # Node 24 and the browsers (in /ms-playwright), so no setup-node step is needed here.
+    # Official Playwright image, pinned to the same version as @playwright/test. It ships the
+    # browsers (in /ms-playwright). Its own Node version is NOT pinned by the tag (the same tag
+    # moved from Node 24 to 26), so Node 24 is installed explicitly below.
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
     env:
@@ -100,6 +101,10 @@ jobs:
           --health-retries 30
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
       - name: Show container user, HOME and Node version
         run: |
           id

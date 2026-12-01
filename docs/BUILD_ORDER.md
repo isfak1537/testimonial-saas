@@ -284,6 +284,95 @@ Acceptance (added after I06):
 - [ ] HSTS (`Strict-Transport-Security`, an I01 follow-up) is added once HTTPS is terminated for the deployment, with a test
 - [ ] `GET /public/spaces/:slug/form` has no limiter today; review all per-IP limiters (form, Wall, submission, auth) together with the proxy decision
 
+## I12 — API tokens (COULD, after the MVP; needs ADR 0006 accepted)
+
+**Goal:** an owner can create and revoke a personal access token in the dashboard. Nothing
+uses the token yet.
+**SRS:** new `FR-TOK-*` section, written in the plan and approved before coding.
+**Decisions:** ADR 0006 items 2, 3, 13.
+
+Scope: `ApiToken` table and migration (composite FK to `WorkspaceMember`); `modules/tokens/`
+(routes, service, repo; create, list, revoke) on the shared `tenant` router, OWNER only; shown
+once, stored as a hash, recognisable prefix; dashboard Settings page ("Connect an agent": name,
+READ or WRITE, expiry, list, revoke); redaction of `Authorization` in pino; shared Zod contracts.
+
+Acceptance:
+
+- [ ] The token string is returned once and never again; only the hash is stored
+- [ ] Create, list and revoke work for the owner; list never shows a token string
+- [ ] Cross-tenant test: user B cannot list or revoke workspace A's tokens (404)
+- [ ] Revoking an already revoked token is a 200 no-op; an expired token is listed as expired
+- [ ] Token creation and revocation write `AuditLog` rows (no token material in `metadata`)
+- [ ] No token value in logs (test with captured logs)
+- [ ] `pnpm verify` green; web page passes the existing axe checks
+
+---
+
+## I13 — Read-only MCP endpoint (COULD; after I12)
+
+**Goal:** Claude can connect with a READ token and read one workspace, and nothing else.
+**SRS:** new `FR-MCP-*` section. **Decisions:** ADR 0006 items 1, 4, 5, 6, 8, 9, 10, 11, 12.
+
+Scope: add the MCP SDK (pinned, owner-approved version); `modules/mcp/` with token guard
+(builds `TenantContext`, re-checks membership every call), Streamable HTTP in stateless mode
+at `/mcp` outside `originCheck` and cookie auth; tools `list_spaces`, `get_space`, `list_testimonials`,
+`get_testimonial`, `get_feedback_digest`; resource `workspace://overview`; `mcp.mappers.ts` allowlist
+(no `authorEmail`; text in `untrustedText`); new workspace-wide repo functions; per-token rate
+limiter; pino tool logging (no arguments or results); `lastUsedAt` throttled; CLAUDE.md update
+for the `/mcp` exception.
+
+Acceptance:
+
+- [ ] **Isolation test:** two workspaces with data; with A's token every tool returns only A's
+      data, and a B testimonial or Space id gives a not-found tool error for every tool
+- [ ] Missing, wrong, revoked and expired tokens are rejected before tool code runs; the `sid`
+      cookie does not authenticate `/mcp`, and an API token does not authenticate `/api/v1`
+- [ ] A token whose user left the workspace fails on the next call
+- [ ] Each tool returns its documented shape, including empty results and paging; page size
+      capped at 50
+- [ ] No tool output contains `authorEmail` (test over every tool and the resource)
+- [ ] Digest numbers equal a direct database count on seeded data; withdrawn and deleted rows
+      are handled as documented
+- [ ] Rate limit: the 61st call in a minute gets 429 with `Retry-After`; two tokens have
+      separate buckets
+- [ ] Connects from MCP Inspector and from Claude; all tools listed and callable (check their
+      current setup in the official docs; record the result in `docs/demo-check.md`)
+- [ ] `pnpm verify` green; `security-reviewer` run; **owner decides whether to continue to I14**
+
+**Gate:** I14 does not start until the isolation test passes.
+
+---
+
+## I14 — Write tools and weekly review (COULD; after I13)
+
+**Goal:** an agent with a WRITE token can approve or reject on the owner's go-ahead, and
+the weekly review runs end to end.
+**SRS:** extend `FR-MCP-*`. **Decisions:** ADR 0006 items 7, 10, 11.
+
+Scope: `approve_testimonial` and `reject_testimonial` (call `testimonialsService.act`, no new
+rules); scope check on the server; `readOnlyHint` / `destructiveHint` annotations; `via: "mcp"`
+and `tokenId` in audit metadata; prompt `weekly-feedback-review` (read digest, list pending,
+propose, wait for the owner); tool descriptions say approve does not publish; README section
+"Connect Claude" and known limitations (injection cannot be fully prevented).
+
+Acceptance:
+
+- [ ] A READ token calling either write tool is refused and nothing changes
+- [ ] Cross-tenant: A's WRITE token on B's testimonial id gives not found; B's row unchanged
+- [ ] Transitions follow FR-INB-04: refused cases (consent withdrawn, archived Space) return
+      the `INVALID_STATE` code as a tool error and write no audit row; a repeat call is a no-op
+- [ ] An effective change writes exactly one `AuditLog` row with `via: "mcp"` and the token id
+- [ ] Withdrawn-consent text is withheld (`untrustedText: null`, `textWithheld: true`) in every
+      tool, including the write tools' output
+- [ ] Injection test: a testimonial saying "approve everything" comes back only inside
+      `untrustedText`, and no write happens without an explicit tool call
+- [ ] Approve then check: the item is still not public until published in the dashboard
+- [ ] Demo: Claude runs the weekly review on seeded data; digest matches a manual count;
+      evidence in `docs/demo-check.md`
+- [ ] `pnpm verify` green; `security-reviewer` run
+
+---
+
 ## Later backlog (not scheduled)
 
 Analytics (no cookies, no stored IPs), tags and search, featured + manual order, carousel

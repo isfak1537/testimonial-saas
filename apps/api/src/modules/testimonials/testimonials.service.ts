@@ -79,6 +79,64 @@ export function createTestimonialsService(prisma: PrismaClient) {
       return { items: page.items.map(toListItem), nextCursor: page.nextCursor };
     },
 
+    /**
+     * FR-MCP-05, 08. Workspace-wide list. A `spaceId` of another workspace is a 404, like a missing one.
+     */
+    async listForWorkspace(
+      workspaceId: string,
+      query: repo.WorkspaceFilter & { limit: number; cursor?: string | undefined },
+    ): Promise<TestimonialListResponse> {
+      if (query.spaceId) await requireSpace(workspaceId, query.spaceId);
+      const rows = await repo.listWorkspaceTestimonials(prisma, workspaceId, query);
+      const page = toPage(rows, query.limit);
+      return { items: page.items.map(toListItem), nextCursor: page.nextCursor };
+    },
+
+    /** FR-MCP-09. `recent` never includes a testimonial whose consent was withdrawn. */
+    async digest(
+      workspaceId: string,
+      input: { spaceId?: string | undefined; days: number; recentLimit: number },
+    ) {
+      if (input.spaceId) await requireSpace(workspaceId, input.spaceId);
+      const to = new Date();
+      const from = new Date(to.getTime() - input.days * 24 * 60 * 60 * 1000);
+      const filter = { spaceId: input.spaceId, from, to };
+      const [stats, recent] = await Promise.all([
+        repo.digestStats(prisma, workspaceId, filter),
+        repo.recentForDigest(prisma, workspaceId, filter, input.recentLimit),
+      ]);
+      const status = (s: ModerationStatus) =>
+        stats.byStatus.find((r) => r.moderationStatus === s)?._count._all ?? 0;
+      const histogram = [1, 2, 3, 4, 5].map(
+        (rating) => stats.byRating.find((r) => r.rating === rating)?._count._all ?? 0,
+      );
+      return {
+        from,
+        to,
+        total: histogram.reduce((a, b) => a + b, 0),
+        pending: status("PENDING"),
+        approved: status("APPROVED"),
+        rejected: status("REJECTED"),
+        consentWithdrawn: stats.withdrawn,
+        averageRating: stats.averageRating,
+        ratingHistogram: histogram,
+        recent: recent.map(toListItem),
+      };
+    },
+
+    /** FR-MCP-10. */
+    async overview(workspaceId: string) {
+      const { byStatus, published } = await repo.overviewCounts(prisma, workspaceId);
+      const status = (s: ModerationStatus) =>
+        byStatus.find((r) => r.moderationStatus === s)?._count._all ?? 0;
+      return {
+        pending: status("PENDING"),
+        approved: status("APPROVED"),
+        rejected: status("REJECTED"),
+        published,
+      };
+    },
+
     /** FR-INB-03. */
     async get(workspaceId: string, spaceId: string, id: string): Promise<TestimonialDto> {
       await requireSpace(workspaceId, spaceId);
@@ -97,6 +155,8 @@ export function createTestimonialsService(prisma: PrismaClient) {
       spaceId: string,
       id: string,
       action: TestimonialAction,
+      /** FR-MCP-15: who made the change when it did not come from the dashboard. */
+      source?: { via: "mcp"; tokenId: string },
     ): Promise<TestimonialDto | null> {
       const { workspaceId } = tenant;
       return prisma.$transaction(async (tx) => {
@@ -139,6 +199,7 @@ export function createTestimonialsService(prisma: PrismaClient) {
               spaceId,
               from: before.moderationStatus,
               to: after?.moderationStatus ?? before.moderationStatus,
+              ...(source ?? {}),
             },
           });
           return after ? toDetail(after) : null;

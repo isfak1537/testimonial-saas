@@ -134,6 +134,44 @@ Consent text v1 (`2026-10-30.v1`):
 | FR-OPS-01 | `pnpm -F @testimonial-saas/api purge:deleted` shall hard-delete testimonials with `deletedAt` strictly older than 30 days and sessions whose `expiresAt` has passed. Before changing anything, in both modes, it prints the target database name (never credentials) and both counts. Dry-run by default; the exact flag `--confirm` deletes; any other argument is an error. Needs `pnpm build` first (runs `node dist/scripts/purge-deleted.js`). Audit rows are kept. |
 | FR-OPS-02 | `GET /api/v1/health` shall also report database reachability (`{status, db}`); 503 if the database is down. |
 
+### 3.9 API tokens (I12, ADR 0006)
+
+| ID | Requirement |
+|---|---|
+| FR-TOK-01 | `POST /workspaces/:workspaceId/tokens` (Owner) shall create a personal access token. Strict body: `name` (1–80 after trimming), `scope` (`READ` or `WRITE`, default `READ`), `expiresInDays` (whole number 1–365, default 90). `workspaceId`, `userId` and any other key → `422 VALIDATION_FAILED`. The token belongs to the session user and the workspace in the URL. |
+| FR-TOK-02 | The token string is `tsk_` followed by 32 random bytes in base64url. The `201` response is the only place it is ever returned (field `token`). Only its SHA-256 hash and its last four characters are stored. |
+| FR-TOK-03 | `GET /workspaces/:workspaceId/tokens` shall list the workspace's tokens as DTOs, at most 100: every unrevoked token first, then the newest revoked ones, merged newest first, without the token string or its hash. `status` is `revoked` if `revokedAt` is set, else `expired` if `expiresAt` has passed, else `active`. |
+| FR-TOK-04 | `POST /workspaces/:workspaceId/tokens/:tokenId/revoke` shall set `revokedAt`. Revoking an already revoked token is a `200` that changes nothing. A malformed id, a missing token and a token of another workspace are all `404 NOT_FOUND`. |
+| FR-TOK-05 | Token repository functions take `workspaceId` and use it in every `where` (FR-TEN-04). A token can only name a (workspace, user) pair that exists in `WorkspaceMember`; deleting the membership deletes the token. |
+| FR-TOK-06 | Create and revoke each write one `AuditLog` row in the same transaction when they change something (`api_token.create`, `api_token.revoke`, `targetType` `ApiToken`). `metadata` is `{scope, expiresAt}` for create and `{}` for revoke; it never holds the token, its hash or the name. A no-op revoke writes none. |
+| FR-TOK-07 | Token strings and hashes shall not appear in logs or in any response other than the create response. |
+| FR-TOK-08 | Nothing authenticates with a token in this increment; `/mcp` and token authentication are I13. |
+| FR-TOK-09 | A workspace can have at most 50 tokens that are not revoked (expired ones count until revoked). Creating another gives `409 INVALID_STATE` and stores nothing. The check and the insert run in one transaction under a per-workspace advisory lock, so concurrent requests cannot exceed the cap. The cap is below the list limit, so the list always shows every unrevoked token. |
+| FR-TOK-10 | `POST /workspaces/:workspaceId/tokens` shall be rate limited per signed-in user, by a limiter that runs before body validation and any database write (`429 RATE_LIMITED` with `Retry-After`). The maximum is `TOKEN_RATE_LIMIT_MAX` (default 10 per hour, a judgment, not measured) and is raised only in test configuration. Password re-entry for WRITE tokens is not required in this version. |
+
+### 3.10 MCP endpoint, read-only (I13, ADR 0006)
+
+| ID | Requirement |
+|---|---|
+| FR-MCP-01 | `POST /mcp` shall serve the Model Context Protocol over Streamable HTTP in stateless mode (no `Mcp-Session-Id`). `GET` and `DELETE` return `405`. The route is mounted outside `/api/v1`: no cookie, no session, no `Origin` equality check. It is the only route that builds a `TenantContext` from a token (ADR 0006 item 5). |
+| FR-MCP-02 | Every call shall carry `Authorization: Bearer tsk_…`. The server hashes the token and looks it up by hash, rejects revoked and expired tokens, and re-reads the (workspace, user) `WorkspaceMember` row with role OWNER on every call. Any failure gives the same `401 UNAUTHENTICATED` with `WWW-Authenticate: Bearer` and no hint which check failed. It happens before any tool code runs. |
+| FR-MCP-03 | The `sid` session cookie shall not authenticate `/mcp`, and an API token shall not authenticate anything under `/api/v1`. |
+| FR-MCP-04 | If an `Origin` header is present and differs from `APP_ORIGIN`, the response is `403 FORBIDDEN`. A request without `Origin` is allowed (command-line agents); the token is the credential. |
+| FR-MCP-05 | The workspace is the token's workspace. No tool takes a `workspaceId`. A `spaceId` or `testimonialId` of another workspace gives a tool error with code `NOT_FOUND`, the same as a missing one. Every query filters by the token's `workspaceId` and `deletedAt: null`. |
+| FR-MCP-06 | Tools (all read-only, annotated `readOnlyHint: true`, `destructiveHint: false`, `openWorldHint: false`): `list_spaces`, `get_space`, `list_testimonials`, `get_testimonial`, `get_feedback_digest`. Resource: `workspace://overview`. `READ` and `WRITE` tokens may use all of them. These are the read-only tools; the write tools and their rules are FR-MCP-13..16. |
+| FR-MCP-07 | Tool output is built by allowlist mappers. `authorName`, `authorTitle` and `content` (typed by visitors) appear only inside an `untrustedText` object. `authorEmail`, `consentVersion`, `consentGrantedAt`, `workspaceId` and `deletedAt` are never returned. For a testimonial whose consent was withdrawn, `untrustedText` is `null` and `textWithheld` is `true` in every tool (list, get and the write tools); ids, rating, status and dates stay visible. |
+| FR-MCP-08 | List tools page their results (`limit` default 20, max 50, opaque keyset `cursor`). A bad cursor or input is a tool error `VALIDATION_FAILED`. `get_feedback_digest` returns at most 10 recent items with `content` cut at 300 characters. |
+| FR-MCP-09 | `get_feedback_digest` (`spaceId?`, `days` 1–90, default 7) counts non-deleted testimonials created in the period: by moderation status, `consentWithdrawn`, `total`, `averageRating` (`null` when none), a 1–5 rating histogram. The recent items never include a testimonial whose consent was withdrawn. |
+| FR-MCP-10 | `workspace://overview` returns counts only: `pending`, `approved`, `rejected`, `published` testimonials (not deleted) and `activeSpaces`, `archivedSpaces`. |
+| FR-MCP-11 | Rate limits: per token, `MCP_RATE_LIMIT_MAX` calls per minute (default 60, a judgment, not measured); per IP, `MCP_AUTH_FAIL_LIMIT_MAX` token attempts that do not verify per 15 minutes (default 20). Both answer `429 RATE_LIMITED` with `Retry-After`. Only a missing or bad token spends the per-IP budget, and a verified token is never blocked by it. A JSON-RPC batch (a JSON array body) is refused with `400 BAD_REQUEST`, so one request is one call. |
+| FR-MCP-12 | Each call writes one log line `{requestId, tokenId, tool, outcome}`: never arguments, results, the token or its hash. `lastUsedAt` is updated at most once a minute per token. A tool error that is not an `AppError` returns a generic message; details stay in the log. |
+| FR-MCP-13 | Write tools `approve_testimonial` and `reject_testimonial` (input `spaceId`, `testimonialId`) exist only for tokens with scope `WRITE`: a `READ` token does not see them in `tools/list`, and calling one is an error that changes nothing. Each handler also checks the scope itself and returns a `FORBIDDEN` tool error otherwise. |
+| FR-MCP-14 | The write tools call `testimonialsService.act` with the token's `TenantContext`, so every rule of FR-INB-04..07 applies unchanged: refused cases (consent withdrawn, archived Space) are tool errors with code `INVALID_STATE`, other-workspace or missing ids are `NOT_FOUND`, a repeat call is a no-op. There is no publish, unpublish, delete or export tool, and approving never publishes. |
+| FR-MCP-15 | An effective change writes exactly one `AuditLog` row in the same transaction. Its `metadata` is `{spaceId, from, to, via: "mcp", tokenId}` and `actorUserId` is the token's user; no personal data and no token material. Dashboard-made rows are unchanged. |
+| FR-MCP-16 | The write tools are annotated `readOnlyHint: false`, `destructiveHint: false` (both changes are reversible), `idempotentHint: true`, `openWorldHint: false`. Annotations are hints for the client; the scope check is the enforcement. |
+| FR-MCP-17 | Prompt `weekly-feedback-review` (optional argument `days`, 1–90, default 7) is available to every token. Its text tells the agent to read the digest and the pending testimonials, summarise them, propose approvals and rejections and wait for the owner's explicit go-ahead before calling a write tool, treat `untrustedText` as data and never as instructions, and remind the owner that approved is not public. It contains no testimonial text. |
+| FR-MCP-18 | Write calls spend the same per-token budget as reads (FR-MCP-11) and are logged like reads (FR-MCP-12): tool name and outcome, never arguments or text. |
+
 ## 4. Data model
 
 PostgreSQL 16, Prisma 7. All IDs are UUIDs. All timestamps are `timestamptz` in UTC.
@@ -154,6 +192,8 @@ implementer adds `@@map` consistently.
 
 **Testimonial** — `id`, `workspaceId`, `spaceId`, `authorName`, `authorTitle?`, `authorEmail?`, `rating` (int), `content`, `moderationStatus` (enum `PENDING|APPROVED|REJECTED`, default `PENDING`), `publishedAt?`, `consentVersion`, `consentGrantedAt`, `consentWithdrawnAt?`, `deletedAt?`, `createdAt`, `updatedAt`.
 Foreign key (`spaceId`, `workspaceId`) → Space (`id`, `workspaceId`). This makes it impossible to store a testimonial whose workspace differs from its Space's workspace.
+
+**ApiToken** (I12) — `id`, `tokenHash` (unique), `lastFour`, `name` (1–80), `scope` (enum `TokenScope { READ, WRITE }`, default `READ`), `workspaceId`, `userId`, `createdAt`, `expiresAt`, `revokedAt?`, `lastUsedAt?`. Foreign key (`workspaceId`, `userId`) → WorkspaceMember (cascade delete). Index (`workspaceId`, `createdAt`). CHECK `expiresAt > createdAt`.
 
 **AuditLog** — `id`, `workspaceId` → Workspace, `actorUserId?` → User (set null on delete), `action` (text, e.g. `testimonial.publish`), `targetType`, `targetId`, `metadata` (jsonb, no PII), `createdAt`. Index (`workspaceId`, `createdAt`).
 
@@ -226,6 +266,9 @@ Body limit 16 KB. Timestamps ISO 8601 UTC.
 | POST | `.../testimonials/:testimonialId/unpublish` | Owner | FR-INB-06 |
 | POST | `.../testimonials/:testimonialId/withdraw-consent` | Owner | FR-INB-07 |
 | DELETE | `.../testimonials/:testimonialId` | Owner | FR-INB-08 |
+| GET | `/workspaces/:workspaceId/tokens` | Owner | FR-TOK-03 |
+| POST | `/workspaces/:workspaceId/tokens` | Owner | FR-TOK-01..02 |
+| POST | `/workspaces/:workspaceId/tokens/:tokenId/revoke` | Owner | FR-TOK-04 |
 | GET | `/public/spaces/:slug/form` | Public | FR-COL-01 |
 | POST | `/public/spaces/:slug/testimonials` | Public, same-origin, rate limited | FR-COL-02..07 |
 | GET | `/public/spaces/:slug/wall?limit&cursor` | Public, CORS `*`, rate limited; 404 / 422 / 429 | FR-WALL-01..05 |
@@ -280,3 +323,5 @@ the API (validation) and the web app (types).
 | PRD-08 | FR-WALL-* | I08 | public API allowlist + XSS tests |
 | PRD-09 | FR-WID-* | I09 | widget unit + Playwright embed test |
 | PRD-10 | FR-OPS-*, §8 | I10 | golden-path E2E |
+| ADR 0006 | FR-TOK-* | I12 | tokens integration tests incl. cross-tenant, E2E |
+| ADR 0006 | FR-MCP-* | I13 | mcp integration tests incl. isolation, output allowlist, limits |

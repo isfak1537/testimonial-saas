@@ -1,5 +1,7 @@
 import type {
+  CreatedTokenDto,
   CreateSpaceBody,
+  CreateTokenBody,
   LoginBody,
   MeResponse,
   PublicFormDto,
@@ -11,6 +13,8 @@ import type {
   SubmitTestimonialBody,
   TestimonialDto,
   TestimonialListResponse,
+  TokenDto,
+  TokenListResponse,
   UpdateSpaceBody,
 } from "@testimonial-saas/shared";
 
@@ -134,6 +138,19 @@ export const api = {
   archiveSpace: (workspaceId: string, spaceId: string) =>
     request<SpaceDto>(
       `/workspaces/${encodeURIComponent(workspaceId)}/spaces/${encodeURIComponent(spaceId)}/archive`,
+      { method: "POST" },
+    ),
+
+  listTokens: (workspaceId: string) =>
+    request<TokenListResponse>(`/workspaces/${encodeURIComponent(workspaceId)}/tokens`),
+  createToken: (workspaceId: string, body: CreateTokenBody) =>
+    request<CreatedTokenDto>(`/workspaces/${encodeURIComponent(workspaceId)}/tokens`, {
+      method: "POST",
+      body,
+    }),
+  revokeToken: (workspaceId: string, tokenId: string) =>
+    request<TokenDto>(
+      `/workspaces/${encodeURIComponent(workspaceId)}/tokens/${encodeURIComponent(tokenId)}/revoke`,
       { method: "POST" },
     ),
 

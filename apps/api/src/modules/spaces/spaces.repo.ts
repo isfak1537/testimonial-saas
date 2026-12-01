@@ -20,6 +20,15 @@ export function listSpaces(
   });
 }
 
+/** FR-MCP-10: how many Spaces are active and archived in this workspace. */
+export async function countSpaces(db: Db, workspaceId: string) {
+  const [active, archived] = await Promise.all([
+    db.space.count({ where: { workspaceId, archivedAt: null } }),
+    db.space.count({ where: { workspaceId, archivedAt: { not: null } } }),
+  ]);
+  return { active, archived };
+}
+
 export function findSpace(db: Db, workspaceId: string, id: string) {
   return db.space.findFirst({ where: { id, workspaceId } });
 }

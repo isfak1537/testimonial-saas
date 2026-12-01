@@ -118,3 +118,11 @@ describe("loadConfig form limit", () => {
     expect(() => loadConfig({ FORM_RATE_LIMIT_MAX: "0" })).toThrow(/FORM_RATE_LIMIT_MAX/);
   });
 });
+
+describe("loadConfig token limit", () => {
+  it("defaults to 10 and is bounded (FR-TOK-10)", () => {
+    expect(loadConfig({}).TOKEN_RATE_LIMIT_MAX).toBe(10);
+    expect(loadConfig({ TOKEN_RATE_LIMIT_MAX: "1000" }).TOKEN_RATE_LIMIT_MAX).toBe(1000);
+    expect(() => loadConfig({ TOKEN_RATE_LIMIT_MAX: "0" })).toThrow(/TOKEN_RATE_LIMIT_MAX/);
+  });
+});

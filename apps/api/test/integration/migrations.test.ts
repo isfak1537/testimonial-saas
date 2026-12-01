@@ -31,6 +31,7 @@ describe("migrations", () => {
           `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`,
         );
         expect(tables.rows.map((r) => r.tablename)).toEqual([
+          "ApiToken",
           "AuditLog",
           "Session",
           "Space",
@@ -46,6 +47,7 @@ describe("migrations", () => {
         );
         expect(checks.rows.map((r) => r.conname)).toEqual(
           expect.arrayContaining([
+            "api_token_expiry_after_creation",
             "space_slug_lowercase",
             "testimonial_publish_guard",
             "testimonial_rating_range",

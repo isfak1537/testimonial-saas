@@ -17,6 +17,11 @@ enum MemberRole {
   OWNER
 }
 
+enum TokenScope {
+  READ
+  WRITE
+}
+
 enum ModerationStatus {
   PENDING
   APPROVED
@@ -67,8 +72,9 @@ model WorkspaceMember {
   role        MemberRole
   createdAt   DateTime   @default(now()) @db.Timestamptz(3)
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  apiTokens ApiToken[]
 
   @@id([workspaceId, userId])
   @@index([userId])
@@ -134,4 +140,25 @@ model AuditLog {
   actor     User?     @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, createdAt])
+}
+
+// SRS §4.1 (I12, ADR 0006). Only the hash is stored. The composite foreign key ties a token to a
+// real (workspace, user) membership and removes it with that membership. `lastUsedAt` is written
+// from I13. The CHECK (expiresAt > createdAt) is hand-added in the migration.
+model ApiToken {
+  id          String     @id @default(uuid()) @db.Uuid
+  tokenHash   String     @unique
+  lastFour    String
+  name        String
+  scope       TokenScope @default(READ)
+  workspaceId String     @db.Uuid
+  userId      String     @db.Uuid
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime   @db.Timestamptz(3)
+  revokedAt   DateTime?  @db.Timestamptz(3)
+  lastUsedAt  DateTime?  @db.Timestamptz(3)
+
+  member WorkspaceMember @relation(fields: [workspaceId, userId], references: [workspaceId, userId], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt(sort: Desc)])
 }

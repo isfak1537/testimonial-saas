@@ -97,6 +97,84 @@ export function listPublicTestimonials(
   });
 }
 
+/** Filters for the workspace-wide reads below (FR-MCP-05, 08, 09). */
+export interface WorkspaceFilter {
+  spaceId?: string | undefined;
+  status?: ModerationStatus | undefined;
+  published?: boolean | undefined;
+  minRating?: number | undefined;
+  maxRating?: number | undefined;
+  from?: Date | undefined;
+  to?: Date | undefined;
+}
+
+function workspaceWhere(workspaceId: string, f: WorkspaceFilter) {
+  const rating =
+    f.minRating !== undefined || f.maxRating !== undefined
+      ? {
+          rating: {
+            ...(f.minRating !== undefined ? { gte: f.minRating } : {}),
+            ...(f.maxRating !== undefined ? { lte: f.maxRating } : {}),
+          },
+        }
+      : {};
+  const created =
+    f.from || f.to
+      ? { createdAt: { ...(f.from ? { gte: f.from } : {}), ...(f.to ? { lte: f.to } : {}) } }
+      : {};
+  return {
+    workspaceId,
+    deletedAt: null,
+    ...(f.spaceId ? { spaceId: f.spaceId } : {}),
+    ...(f.status ? { moderationStatus: f.status } : {}),
+    ...(f.published === undefined ? {} : { publishedAt: f.published ? { not: null } : null }),
+    ...rating,
+    ...created,
+  };
+}
+
+/** Workspace-wide list, newest first. `workspaceId` and `deletedAt: null` are in every `where`. */
+export function listWorkspaceTestimonials(
+  db: Db,
+  workspaceId: string,
+  f: WorkspaceFilter & { limit: number; cursor?: string | undefined },
+) {
+  return db.testimonial.findMany({
+    where: { ...workspaceWhere(workspaceId, f), ...afterCursor(f.cursor) },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: f.limit + 1,
+  });
+}
+
+export async function digestStats(db: Db, workspaceId: string, f: WorkspaceFilter) {
+  const where = workspaceWhere(workspaceId, f);
+  const [byStatus, byRating, withdrawn, average] = await Promise.all([
+    db.testimonial.groupBy({ by: ["moderationStatus"], where, _count: { _all: true } }),
+    db.testimonial.groupBy({ by: ["rating"], where, _count: { _all: true } }),
+    db.testimonial.count({ where: { ...where, consentWithdrawnAt: { not: null } } }),
+    db.testimonial.aggregate({ where, _avg: { rating: true } }),
+  ]);
+  return { byStatus, byRating, withdrawn, averageRating: average._avg.rating };
+}
+
+/** Recent items for a digest. Consent-withdrawn rows are never returned (FR-MCP-09). */
+export function recentForDigest(db: Db, workspaceId: string, f: WorkspaceFilter, limit: number) {
+  return db.testimonial.findMany({
+    where: { ...workspaceWhere(workspaceId, f), consentWithdrawnAt: null },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: limit,
+  });
+}
+
+export async function overviewCounts(db: Db, workspaceId: string) {
+  const where = { workspaceId, deletedAt: null };
+  const [byStatus, published] = await Promise.all([
+    db.testimonial.groupBy({ by: ["moderationStatus"], where, _count: { _all: true } }),
+    db.testimonial.count({ where: { ...where, publishedAt: { not: null } } }),
+  ]);
+  return { byStatus, published };
+}
+
 export function findTestimonial(db: Db, workspaceId: string, spaceId: string, id: string) {
   return db.testimonial.findFirst({ where: { id, workspaceId, spaceId, deletedAt: null } });
 }

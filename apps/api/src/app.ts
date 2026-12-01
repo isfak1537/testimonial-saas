@@ -7,7 +7,13 @@ import type { PrismaClient } from "./generated/prisma/client.js";
 import { apiNotFound, errorHandler, fallbackErrorHandler } from "./http/error-handler.js";
 import { health } from "./http/health.js";
 import { originCheck } from "./http/origin-check.js";
-import { authLimiter, formLimiter, submissionLimiter, wallLimiter } from "./http/rate-limits.js";
+import {
+  authLimiter,
+  formLimiter,
+  submissionLimiter,
+  tokenCreateLimiter,
+  wallLimiter,
+} from "./http/rate-limits.js";
 import { jsonBody } from "./http/json-body.js";
 import { requestId } from "./http/request-id.js";
 import { requestLogger } from "./http/request-logger.js";
@@ -16,8 +22,11 @@ import { requireSession } from "./http/auth-context.js";
 import { requireMember } from "./http/member-context.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { createAuthService } from "./modules/auth/auth.service.js";
+import { mcpRoutes } from "./modules/mcp/mcp.routes.js";
 import { publicRoutes } from "./modules/public/public.routes.js";
 import { createPublicService } from "./modules/public/public.service.js";
+import { tokensRoutes } from "./modules/tokens/tokens.routes.js";
+import { createTokensService } from "./modules/tokens/tokens.service.js";
 import { spacesRoutes } from "./modules/spaces/spaces.routes.js";
 import { createSpacesService } from "./modules/spaces/spaces.service.js";
 import { createTestimonialsService } from "./modules/testimonials/testimonials.service.js";
@@ -35,6 +44,9 @@ export interface AppOptions {
     | "WALL_RATE_LIMIT_MAX"
     | "TRUST_PROXY_HOPS"
     | "FORM_RATE_LIMIT_MAX"
+    | "TOKEN_RATE_LIMIT_MAX"
+    | "MCP_RATE_LIMIT_MAX"
+    | "MCP_AUTH_FAIL_LIMIT_MAX"
   >;
   logger: Logger;
   prisma: PrismaClient;
@@ -88,6 +100,10 @@ export function createApp({ config, logger, prisma, registerRoutes }: AppOptions
     "/spaces",
     spacesRoutes(createSpacesService(prisma), createTestimonialsService(prisma)),
   );
+  tenant.use(
+    "/tokens",
+    tokensRoutes(createTokensService(prisma), tokenCreateLimiter(config.TOKEN_RATE_LIMIT_MAX)),
+  );
   api.use("/workspaces/:workspaceId", tenant);
   // Public, untenanted: the Space is found by its global slug, and every identifier on the stored
   // row comes from that lookup, never from the request.
@@ -105,6 +121,25 @@ export function createApp({ config, logger, prisma, registerRoutes }: AppOptions
 
   // Unknown API routes and every error thrown under /api get the JSON envelope.
   app.use("/api", apiNotFound, errorHandler(logger));
+
+  // FR-MCP-01..04: the owner's agent. Outside /api/v1 on purpose (bearer token, no cookie, no
+  // Origin equality check); ADR 0006 item 5 is the one exception to the shared tenant router.
+  app.use(
+    "/mcp",
+    mcpRoutes({
+      tokens: createTokensService(prisma),
+      findMembership: (workspaceId, userId) => members.findMembership(prisma, workspaceId, userId),
+      spaces: createSpacesService(prisma),
+      testimonials: createTestimonialsService(prisma),
+      appOrigin: config.APP_ORIGIN,
+      logger,
+      limits: {
+        callsPerMinute: config.MCP_RATE_LIMIT_MAX,
+        failedPerWindow: config.MCP_AUTH_FAIL_LIMIT_MAX,
+      },
+    }),
+    errorHandler(logger),
+  );
 
   // FR-WID-06. Third-party pages load this script, so it must stay embeddable even if a global
   // `Cross-Origin-Resource-Policy` is added later (ADR 0003, ADR 0004).

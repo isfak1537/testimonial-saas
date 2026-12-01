@@ -118,10 +118,55 @@ Start the stack (see Getting started), open http://localhost:3000, then:
 The widget is `/embed/widget.v1.js`, cached for 5 minutes. A change that would break existing
 embeds ships as a new file (`widget.v2.js`); `v1` is never edited incompatibly.
 
+## Connect an AI agent (MCP)
+
+The app has a built-in [Model Context Protocol](https://modelcontextprotocol.io) endpoint at
+`/mcp`, so an AI agent such as Claude can work on **one workspace** with the owner's permission
+(ADR 0006, requirements `FR-TOK-*` and `FR-MCP-*` in `docs/requirements/SRS.md`). It is a local demo
+feature: there is no production deployment yet.
+
+1. Sign in, open **Connect an agent** in the header, give the token a name and choose **Read only**
+   or **Read and write**. Copy the `tsk_…` token at once; it is shown only one time.
+2. Add the server to Claude Code (use the address your stack runs on; with Docker Compose that is
+   `http://localhost:3000`):
+
+   ```bash
+   claude mcp add --transport http testimonial http://localhost:3000/mcp --header "Authorization: Bearer <your token>"
+   ```
+
+3. Ask in plain language, for example "use the weekly-feedback-review prompt for the last 7 days" (the server offers it as an MCP prompt; how your client lists prompts depends on the client).
+
+| Tool or prompt                              | Token needed | What it does                                                                            |
+| ------------------------------------------- | ------------ | --------------------------------------------------------------------------------------- |
+| `list_spaces`, `get_space`                  | read         | Spaces of the workspace, with their public collection and Wall links                    |
+| `list_testimonials`, `get_testimonial`      | read         | Testimonials with filters and paging; visitor text only inside `untrustedText`          |
+| `get_feedback_digest`                       | read         | Counts, average rating, histogram and up to 10 recent items, for the agent to summarise |
+| `workspace://overview` (resource)           | read         | Counts by status and of Spaces                                                          |
+| `approve_testimonial`, `reject_testimonial` | **write**    | Change the moderation status (reversible). Approving does **not** publish               |
+| `weekly-feedback-review` (prompt)           | read         | Guides the agent to summarise, propose, and wait for your go-ahead                      |
+
+The workspace always comes from the token, never from a tool argument. Every effective change is
+written to the audit log with the token that made it. Testimonials whose consent was withdrawn
+come back without their text. Revoke a token on the same page and it stops working on the next call.
+
+**Limits of this feature** (see also "Known limitations"):
+
+- Testimonial text is written by strangers and can contain instructions aimed at the agent. The
+  server labels that text as data and the prompt tells the agent to wait for you, but no server
+  can make an agent immune. Give a **write** token only to an agent you trust, and read what it
+  proposes before you say yes.
+- A token is a secret like a password. Anyone who has it can use it until it expires (90 days by
+  default) or you revoke it.
+- Approved is not public: you still publish in the dashboard.
+- Connecting from the MCP Inspector and from Claude itself was not verified by the author of this
+  change; the automated tests speak the protocol directly (`docs/demo-check.md`).
+
 ## Known limitations
 
 - **Spam defence is minimal:** a hidden honeypot field, a per-IP rate limit and moderation
   (nothing is public until you approve and publish it). No CAPTCHA or email verification.
+- **The MCP endpoint is local-only and its limits are in memory.** Rate limits (per token and per
+  IP) live in one process, like the others, and there is no OAuth: access is by personal token.
 - **Consent text is not auditable.** The text a visitor agreed to embeds the Space name, but only
   the template version is stored. If a Space is renamed, the exact text can no longer be
   reproduced. This is not a record that meets any legal standard, and the product makes no
@@ -276,7 +321,7 @@ supports a claim, the text says "per the owner".
 
 - **Workflow.** `CLAUDE.md` holds the rules and the per-increment loop (plan, implement, verify,
   review, owner approval; planning in plan mode). `docs/BUILD_ORDER.md` lists the increments
-  I00-I10. Owner-approved decisions are the ADRs in `docs/decisions/` (0001-0005). CI is
+  I00-I10. Owner-approved decisions are the ADRs in `docs/decisions/` (0001-0006). CI is
   `.github/workflows/ci.yml` (verify, Playwright E2E, Docker image check).
 
 - **Not used:** Claude Code skills (`.claude/skills/` is empty) and OpenSpec.
