@@ -25,3 +25,19 @@ export const securityHeaders: RequestHandler = (_req, res, next) => {
   } as typeof res.writeHead;
   next();
 };
+
+/** One year. Deliberately without `includeSubDomains` or `preload`: this app owns one origin only. */
+export const HSTS_VALUE = "max-age=31536000";
+
+/**
+ * SEC-03 (I11). `Strict-Transport-Security` is sent only when the app's own origin is https, so
+ * local http (Compose, tests, E2E) never tells a browser to insist on https for `localhost`.
+ * `config.ts` already requires an https `APP_ORIGIN` in production, outside loopback.
+ */
+export function hsts(appOrigin: string): RequestHandler {
+  const enabled = new URL(appOrigin).protocol === "https:";
+  return (_req, res, next) => {
+    if (enabled) res.setHeader("Strict-Transport-Security", HSTS_VALUE);
+    next();
+  };
+}

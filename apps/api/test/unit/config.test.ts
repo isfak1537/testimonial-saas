@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../../src/config.js";
+import { loadConfig, runtimeDatabaseUrl } from "../../src/config.js";
 
 describe("loadConfig auth settings", () => {
   it("defaults outside production", () => {
@@ -124,5 +124,23 @@ describe("loadConfig token limit", () => {
     expect(loadConfig({}).TOKEN_RATE_LIMIT_MAX).toBe(10);
     expect(loadConfig({ TOKEN_RATE_LIMIT_MAX: "1000" }).TOKEN_RATE_LIMIT_MAX).toBe(1000);
     expect(() => loadConfig({ TOKEN_RATE_LIMIT_MAX: "0" })).toThrow(/TOKEN_RATE_LIMIT_MAX/);
+  });
+});
+
+describe("runtimeDatabaseUrl (ADR 0007)", () => {
+  const direct = "postgresql://u:p@direct.example/db";
+  const pooled = "postgresql://u:p@pooled.example/db";
+
+  it("prefers the pooled string and falls back to DATABASE_URL", () => {
+    expect(
+      runtimeDatabaseUrl(loadConfig({ DATABASE_URL: direct, DATABASE_URL_POOLED: pooled })),
+    ).toBe(pooled);
+    expect(runtimeDatabaseUrl(loadConfig({ DATABASE_URL: direct }))).toBe(direct);
+    expect(runtimeDatabaseUrl(loadConfig({ DATABASE_URL_POOLED: pooled }))).toBe(pooled);
+    expect(runtimeDatabaseUrl(loadConfig({}))).toBeUndefined();
+  });
+
+  it("rejects a pooled value that is not a URL", () => {
+    expect(() => loadConfig({ DATABASE_URL_POOLED: "not a url" })).toThrow(/DATABASE_URL_POOLED/);
   });
 });

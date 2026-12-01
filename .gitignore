@@ -30,3 +30,4 @@ blob-report/
 
 # Local tool settings
 .puku-cli/
+.vercel

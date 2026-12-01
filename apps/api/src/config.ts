@@ -35,6 +35,9 @@ const envSchema = z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
     DATABASE_URL: z.url().optional(),
+    // ADR 0007: the pooled connection string of a managed database. The API prefers it at runtime;
+    // migrations and the purge script keep using DATABASE_URL (the direct one).
+    DATABASE_URL_POOLED: z.url().optional(),
     WEB_DIST_DIR: z.string().default(defaultWebDistDir),
     WIDGET_DIST_DIR: z.string().default(defaultWidgetDistDir),
     // The one browser origin of this environment: Origin check (SEC-02) and cookie `Secure` flag.
@@ -74,6 +77,13 @@ const envSchema = z
   }));
 
 export type Config = z.infer<typeof envSchema>;
+
+/** The connection string the running API uses: pooled when configured, else `DATABASE_URL`. */
+export function runtimeDatabaseUrl(
+  config: Pick<Config, "DATABASE_URL" | "DATABASE_URL_POOLED">,
+): string | undefined {
+  return config.DATABASE_URL_POOLED ?? config.DATABASE_URL;
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const result = envSchema.safeParse(env);

@@ -17,7 +17,7 @@ import {
 import { jsonBody } from "./http/json-body.js";
 import { requestId } from "./http/request-id.js";
 import { requestLogger } from "./http/request-logger.js";
-import { securityHeaders } from "./http/security-headers.js";
+import { hsts, securityHeaders } from "./http/security-headers.js";
 import { requireSession } from "./http/auth-context.js";
 import { requireMember } from "./http/member-context.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
@@ -71,7 +71,7 @@ export function createApp({ config, logger, prisma, registerRoutes }: AppOptions
   const app = express();
   app.disable("x-powered-by");
   if (config.TRUST_PROXY_HOPS > 0) app.set("trust proxy", config.TRUST_PROXY_HOPS);
-  app.use(requestId, securityHeaders, requestLogger(logger));
+  app.use(requestId, securityHeaders, hsts(config.APP_ORIGIN), requestLogger(logger));
 
   const api = express.Router();
   // Authenticated JSON must not be cached by proxies; the public Wall sets the same value (FR-WALL-04).

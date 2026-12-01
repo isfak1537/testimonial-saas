@@ -78,3 +78,22 @@ one READ token, one WRITE token, one Space, two public submissions (a 5-star one
 
 Not verified: connecting MCP Inspector or Claude itself, and a real agent following the prompt.
 Those need the owner's own client. The README section "Connect an AI agent (MCP)" has the command.
+
+## I11: Vercel deployment, live checks (1 Dec 2026)
+
+Production alias `https://testimonial-saas-three.vercel.app`, checked with `curl` only. **No account was created and
+no password was entered** on the live site. Details and the deployment story are in
+`docs/decisions/0007-vercel-deployment-decisions.md`.
+
+| Check                                              | Result | What I saw                                                                                                                                                                         |
+| -------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/health`                               | PASS   | `{"status":"ok","db":"up"}` in about 0.45 s, six times in a row. The very first request after the deploy was `503 degraded` (cold start, see the ADR).                             |
+| `GET /`                                            | PASS   | `200`, the SPA root, with `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Strict-Transport-Security: max-age=31536000`. |
+| Unknown page, unknown API route, unknown Wall slug | PASS   | `404`, JSON error envelope for the two API paths.                                                                                                                                  |
+| `GET /embed/widget.v1.js`                          | PASS   | `200`, `Access-Control-Allow-Origin: *`, `Cross-Origin-Resource-Policy: cross-origin`, 5 minute cache.                                                                             |
+| `POST /mcp` without a token                        | PASS   | `401`, `WWW-Authenticate: Bearer`.                                                                                                                                                 |
+| Origin check on `/mcp`                             | PASS   | Origin equal to the app URL gives `401` (accepted, then no token); another origin gives `403`.                                                                                     |
+| Public access                                      | PASS   | The production alias answers without a Vercel login.                                                                                                                               |
+
+Not verified: `TRUST_PROXY_HOPS=1` (two clients on different networks), the sign-up to Wall flow, token creation and the MCP
+tools from Claude on the live URL. These need a person to enter credentials on the live site.

@@ -6,7 +6,7 @@
 A multi-tenant app for collecting customer testimonials, reviewing them before they go
 public, and publishing approved ones on a public Wall and an embeddable widget. It is built
 incrementally as a student project; `main` contains the MVP (increments I00–I10).
-It is a local demo: there is no production deployment yet.
+It runs locally with Docker Compose, and has had one deployment on Vercel (ADR 0007).
 
 ## Stack
 
@@ -123,7 +123,7 @@ embeds ships as a new file (`widget.v2.js`); `v1` is never edited incompatibly.
 The app has a built-in [Model Context Protocol](https://modelcontextprotocol.io) endpoint at
 `/mcp`, so an AI agent such as Claude can work on **one workspace** with the owner's permission
 (ADR 0006, requirements `FR-TOK-*` and `FR-MCP-*` in `docs/requirements/SRS.md`). It is a local demo
-feature: there is no production deployment yet.
+feature. The same endpoint exists on the Vercel deployment (ADR 0007); use the deployment's https URL in the command.
 
 1. Sign in, open **Connect an agent** in the header, give the token a name and choose **Read only**
    or **Read and write**. Copy the `tsk_…` token at once; it is shown only one time.
@@ -161,11 +161,33 @@ come back without their text. Revoke a token on the same page and it stops worki
 - Connecting from the MCP Inspector and from Claude itself was not verified by the author of this
   change; the automated tests speak the protocol directly (`docs/demo-check.md`).
 
+## Deploy to Vercel
+
+The deployment decisions are in [ADR 0007](docs/decisions/0007-vercel-deployment-decisions.md). In short:
+
+- `Dockerfile.vercel` builds the same image as `Dockerfile`, but starts only the server. It **does not
+  run migrations**; run them once by hand against the database's direct connection string
+  (`pnpm -F @testimonial-saas/api prisma:migrate:deploy`).
+- The database is a Postgres from the Vercel Marketplace (Prisma Postgres, free plan). The
+  integration sets both strings: `DATABASE_URL` is the **direct** one (migrations and the purge
+  script use it) and `DATABASE_URL_POOLED` the **pooled** one (the running API prefers it when set).
+- Production environment variables are set in the Vercel project, never in the repository:
+  `NODE_ENV=production`, `PORT=3000`, `APP_ORIGIN` (the https URL), `TRUST_PROXY_HOPS` (the exact
+  number of proxies; `1` is expected on Vercel and must be verified) and the two database strings.
+- Deploy with the CLI (`vercel deploy --prod`). Git is not connected, so a push never deploys. Only
+  Production is configured: Preview URLs would fail the Origin check by design (SEC-02).
+- The measured record of the first deployment will be in [`docs/demo-check.md`](docs/demo-check.md).
+  Until it is there, treat this section as the plan, not as a tested procedure.
+
+Limits that stay true after deploying: the rate limiters are in memory, per instance (so several
+instances multiply the limit); the first request after an idle period is slow (cold start); and
+sign-up is open to anyone on a public URL, so use fake data only.
+
 ## Known limitations
 
 - **Spam defence is minimal:** a hidden honeypot field, a per-IP rate limit and moderation
   (nothing is public until you approve and publish it). No CAPTCHA or email verification.
-- **The MCP endpoint is local-only and its limits are in memory.** Rate limits (per token and per
+- **The MCP endpoint's limits are in memory.** Rate limits (per token and per
   IP) live in one process, like the others, and there is no OAuth: access is by personal token.
 - **Consent text is not auditable.** The text a visitor agreed to embeds the Space name, but only
   the template version is stored. If a Space is renamed, the exact text can no longer be
