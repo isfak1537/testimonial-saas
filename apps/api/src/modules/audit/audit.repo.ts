@@ -6,6 +6,9 @@ export interface AuditMetadata {
   spaceId: string;
   from: string;
   to: string;
+  /** FR-MCP-15: set when an agent made the change through `/mcp`; absent for the dashboard. */
+  via?: "mcp";
+  tokenId?: string;
 }
 
 export type AuditAction =

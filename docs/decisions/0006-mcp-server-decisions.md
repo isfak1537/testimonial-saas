@@ -113,3 +113,17 @@ The server hosts no AI model. It returns structured data; the agent runs in the 
   `APP_ORIGIN` gets 403; a missing one is allowed.
 - **Config (judgments, not measured):** `MCP_RATE_LIMIT_MAX` 60 per minute per token and
   `MCP_AUTH_FAIL_LIMIT_MAX` 20 failed token attempts per 15 minutes per IP (item 12).
+
+## Update (1 Dec 2026, I14 plan)
+
+- **Write tools are hidden from read tokens.** `approve_testimonial` and `reject_testimonial` are
+  registered only for `WRITE` tokens, and each handler checks the scope again (item 4 and 10). A
+  `READ` token sees five tools, a `WRITE` token seven.
+- **`destructiveHint` is `false`** for both write tools: approve and reject are reversible status
+  changes (item 6). `readOnlyHint` is `false`, `idempotentHint` is `true`. The hints are only for
+  clients; the server-side scope check is the enforcement.
+- **Audit metadata (item 11)** is `{spaceId, from, to, via: "mcp", tokenId}`.
+- **Withdrawn-consent text is withheld in every tool** (owner decision, 1 Dec 2026): `untrustedText`
+  is `null` and `textWithheld` is `true`. This tightens item 9 and FR-MCP-09 (the digest already left
+  those rows out).
+- **README** gets a "Connect an AI agent (MCP)" section and known limitations.

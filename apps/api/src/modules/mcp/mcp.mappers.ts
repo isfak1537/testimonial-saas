@@ -15,7 +15,9 @@ export interface McpTestimonial {
   published: boolean;
   consentWithdrawn: boolean;
   createdAt: string;
-  untrustedText: { authorName: string; authorTitle: string | null; content: string };
+  /** `null` when the visitor withdrew consent: their text is withheld everywhere (FR-MCP-07). */
+  untrustedText: { authorName: string; authorTitle: string | null; content: string } | null;
+  textWithheld: boolean;
 }
 
 /**
@@ -26,6 +28,7 @@ export function toMcpTestimonial(
   item: TestimonialListItemDto,
   opts: { maxContent?: number } = {},
 ): McpTestimonial {
+  const withheld = item.consentWithdrawnAt !== null;
   const content =
     opts.maxContent !== undefined && item.content.length > opts.maxContent
       ? `${item.content.slice(0, opts.maxContent)}…`
@@ -38,7 +41,10 @@ export function toMcpTestimonial(
     published: item.publishedAt !== null,
     consentWithdrawn: item.consentWithdrawnAt !== null,
     createdAt: item.createdAt,
-    untrustedText: { authorName: item.authorName, authorTitle: item.authorTitle, content },
+    untrustedText: withheld
+      ? null
+      : { authorName: item.authorName, authorTitle: item.authorTitle, content },
+    textWithheld: withheld,
   };
 }
 

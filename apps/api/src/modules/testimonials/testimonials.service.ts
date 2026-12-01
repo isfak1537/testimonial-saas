@@ -155,6 +155,8 @@ export function createTestimonialsService(prisma: PrismaClient) {
       spaceId: string,
       id: string,
       action: TestimonialAction,
+      /** FR-MCP-15: who made the change when it did not come from the dashboard. */
+      source?: { via: "mcp"; tokenId: string },
     ): Promise<TestimonialDto | null> {
       const { workspaceId } = tenant;
       return prisma.$transaction(async (tx) => {
@@ -197,6 +199,7 @@ export function createTestimonialsService(prisma: PrismaClient) {
               spaceId,
               from: before.moderationStatus,
               to: after?.moderationStatus ?? before.moderationStatus,
+              ...(source ?? {}),
             },
           });
           return after ? toDetail(after) : null;

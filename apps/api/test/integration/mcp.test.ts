@@ -274,7 +274,9 @@ describe("output (FR-MCP-07, 08)", () => {
       content: injected,
     });
     expect(Object.keys(one).sort()).toEqual(
-      "consentWithdrawn createdAt id published rating spaceId status untrustedText".split(" "),
+      "consentWithdrawn createdAt id published rating spaceId status textWithheld untrustedText".split(
+        " ",
+      ),
     );
     // The injected sentence only ever appears inside untrustedText.
     expect(JSON.stringify({ ...one, untrustedText: null })).not.toContain("Ignore your rules");
